@@ -8,14 +8,17 @@ CREATE TYPE transactions_inputs AS (
     previous_outpoint_index  SMALLINT,
     sig_op_count             SMALLINT,
     previous_outpoint_script BYTEA,
-    previous_outpoint_amount BIGINT
+    previous_outpoint_amount BIGINT,
+    covenant_id              BYTEA
 );
 
 CREATE TYPE transactions_outputs AS (
     index                     SMALLINT,
     amount                    BIGINT,
     script_public_key         BYTEA,
-    script_public_key_address TEXT
+    script_public_key_address TEXT,
+    covenant_id               BYTEA,
+    authorizing_input         INTEGER
 );
 
 -- DAG blocks: every block kaspad reports via get_blocks.
@@ -103,3 +106,11 @@ CREATE INDEX IF NOT EXISTS idx_addresses_transactions_address_time
     ON addresses_transactions (address, block_time DESC);
 CREATE INDEX IF NOT EXISTS idx_addresses_transactions_block_time_btree
     ON addresses_transactions (block_time);
+
+-- For an existing database, run migrations 002 and 003 separately.
+\ir migrations/covenant_functions.sql
+CREATE INDEX IF NOT EXISTS idx_transactions_covenant_ids
+    ON public.transactions USING gin (public.covenant_ids(inputs, outputs))
+    WHERE public.covenant_ids(inputs, outputs) <> '{}'::bytea[];
+CREATE STATISTICS IF NOT EXISTS public.st_transactions_covenant_ids
+    ON (public.covenant_ids(inputs, outputs)) FROM public.transactions;

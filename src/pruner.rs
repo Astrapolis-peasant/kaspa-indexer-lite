@@ -16,6 +16,10 @@ spam_txs AS (
     SELECT transaction_id FROM transactions
     WHERE block_hash IN (SELECT hash FROM expired_dag)
       AND is_spam = true
+    -- Recheck the flag after a concurrent covenant restore releases its
+    -- lock. Both deletes must use the same set of still-eligible rows.
+    ORDER BY transaction_id
+    FOR UPDATE
 ),
 del_addr AS (
     DELETE FROM addresses_transactions at

@@ -1,42 +1,59 @@
 use std::collections::HashSet;
 
 use kaspa_hashes::Hash;
-use kaspa_rpc_core::{RpcBlock, RpcChainBlockAcceptedTransactions};
+use kaspa_rpc_core::{RpcBlock, RpcChainBlockAcceptedTransactions, RpcOptionalTransaction};
 
 use crate::models::*;
 
-fn map_inputs(rpc_tx: &kaspa_rpc_core::RpcOptionalTransaction) -> Option<Vec<TransactionInput>> {
-    if rpc_tx.inputs.is_empty() {
-        return None;
+fn map_inputs(rpc_tx: &RpcOptionalTransaction) -> Result<Option<Vec<TransactionInput>>, &'static str> {
+    let mut inputs = Vec::with_capacity(rpc_tx.inputs.len());
+    for (i, input) in rpc_tx.inputs.iter().enumerate() {
+        let outpoint = input.previous_outpoint.as_ref().ok_or("missing previous outpoint")?;
+        let prev_tx = outpoint.transaction_id.ok_or("missing previous transaction id")?;
+        let prev_index = outpoint.index.ok_or("missing previous output index")?;
+        // A full VCP response supplies each spent UTXO, even when its creator
+        // predates the local history. Missing UTXOs cannot be treated as unbound.
+        let utxo = input.verbose_data.as_ref()
+            .and_then(|vd| vd.utxo_entry.as_ref())
+            .ok_or("missing spent UTXO in full VCP response")?;
+        inputs.push(TransactionInput {
+            index:                    i16::try_from(i).map_err(|_| "input index exceeds smallint")?,
+            previous_outpoint_hash:   Some(hash_to_bytes(prev_tx)),
+            previous_outpoint_index:  Some(i16::try_from(prev_index).map_err(|_| "previous output index exceeds smallint")?),
+            sig_op_count:             input.sig_op_count.map(i16::from),
+            previous_outpoint_script: utxo.script_public_key.as_ref().map(|spk| spk.script().to_vec()),
+            previous_outpoint_amount: utxo.amount.map(|v| v as i64),
+            covenant_id:              utxo.covenant_id.map(hash_to_bytes),
+        });
     }
-    Some(rpc_tx.inputs.iter().enumerate().map(|(i, input)| {
-        let outpoint = input.previous_outpoint.as_ref();
-        let utxo = input.verbose_data.as_ref().and_then(|vd| vd.utxo_entry.as_ref());
-        TransactionInput {
-            index:                    i as i16,
-            previous_outpoint_hash:   outpoint.and_then(|o| o.transaction_id.map(|h| h.as_bytes().to_vec())),
-            previous_outpoint_index:  outpoint.and_then(|o| o.index.map(|v| v as i16)),
-            sig_op_count:             input.sig_op_count.map(|v| v as i16),
-            previous_outpoint_script: utxo.and_then(|u| u.script_public_key.as_ref().map(|spk| spk.script().to_vec())),
-            previous_outpoint_amount: utxo.and_then(|u| u.amount.map(|v| v as i64)),
-        }
-    }).collect())
+    Ok((!inputs.is_empty()).then_some(inputs))
 }
 
-fn map_outputs(rpc_tx: &kaspa_rpc_core::RpcOptionalTransaction) -> Option<Vec<TransactionOutput>> {
-    if rpc_tx.outputs.is_empty() {
-        return None;
-    }
-    Some(rpc_tx.outputs.iter().enumerate().map(|(i, output)| {
-        TransactionOutput {
-            index:                     i as i16,
+fn map_outputs(rpc_tx: &RpcOptionalTransaction) -> Result<Option<Vec<TransactionOutput>>, &'static str> {
+    let mut outputs = Vec::with_capacity(rpc_tx.outputs.len());
+    for (i, output) in rpc_tx.outputs.iter().enumerate() {
+        // The RPC wraps an optional binding in an optional verbosity field.
+        let binding = output.covenant.as_ref().and_then(|value| value.0);
+        if let Some(binding) = binding {
+            if rpc_tx.version.unwrap_or_default() == 0 {
+                return Err("covenant output requires transaction version >= 1");
+            }
+            if usize::from(binding.0.authorizing_input) >= rpc_tx.inputs.len() {
+                return Err("covenant authorizing input out of range");
+            }
+        }
+        outputs.push(TransactionOutput {
+            index:                     i16::try_from(i).map_err(|_| "output index exceeds smallint")?,
             amount:                    output.value.map(|v| v as i64),
             script_public_key:         output.script_public_key.as_ref().map(|spk| spk.script().to_vec()),
             script_public_key_address: output.verbose_data.as_ref()
                 .and_then(|vd| vd.script_public_key_address.as_ref())
                 .map(|a| a.payload_to_string()),
-        }
-    }).collect())
+            covenant_id:               binding.map(|b| hash_to_bytes(b.0.covenant_id)),
+            authorizing_input:         binding.map(|b| i32::from(b.0.authorizing_input)),
+        });
+    }
+    Ok((!outputs.is_empty()).then_some(outputs))
 }
 
 pub fn hash_to_bytes(h: Hash) -> Vec<u8> {
@@ -53,6 +70,7 @@ fn is_likely_spam(
     if is_coinbase { return false; }
     let ins = match inputs { Some(v) if v.len() == 1 => v, _ => return false };
     let outs = match outputs { Some(v) if v.len() == 1 => v, _ => return false };
+    if ins[0].covenant_id.is_some() || outs[0].covenant_id.is_some() { return false; }
     if mass != Some(1624) { return false; }
     let in_amount = ins[0].previous_outpoint_amount.unwrap_or(0);
     let out_amount = outs[0].amount.unwrap_or(0);
@@ -68,7 +86,7 @@ pub fn build_index_batches(
     chain: &[RpcChainBlockAcceptedTransactions],
     page_size: usize,
     mut prev_hash: Option<Hash>,
-) -> Vec<IndexBatch> {
+) -> Result<Vec<IndexBatch>, String> {
     let mut batches = vec![];
     let mut seen_transactions:  HashSet<Hash> = HashSet::new();
     let mut seen_addr_tx:       HashSet<(String, Hash)> = HashSet::new();
@@ -120,8 +138,8 @@ pub fn build_index_batches(
                 if seen_transactions.insert(transaction_id) {
                     let subnetwork_id = rpc_tx.subnetwork_id.as_ref().and_then(|s| compress_subnetwork(s.as_ref()));
                     let mass = verbose_data.compute_mass.and_then(|m| (m != 0).then_some(m as i32));
-                    let inputs = map_inputs(rpc_tx);
-                    let outputs = map_outputs(rpc_tx);
+                    let inputs = map_inputs(rpc_tx).map_err(|e| format!("tx {transaction_id}: {e}"))?;
+                    let outputs = map_outputs(rpc_tx).map_err(|e| format!("tx {transaction_id}: {e}"))?;
                     let is_spam = is_likely_spam(&subnetwork_id, mass, &inputs, &outputs);
                     transactions.push(TransactionRow {
                         transaction_id: hash_to_bytes(transaction_id),
@@ -182,7 +200,7 @@ pub fn build_index_batches(
         });
     }
 
-    batches
+    Ok(batches)
 }
 
 /// Turn `get_blocks` response entries into DagBlockRow. `RpcBlock` (from
@@ -218,4 +236,113 @@ pub fn build_dag_block_rows(blocks: &[RpcBlock]) -> Vec<DagBlockRow> {
             version:                 Some(header.version as i16),
         }
     }).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kaspa_rpc_core::{
+        RpcCovenantBinding, RpcNullableCovenantBinding, RpcOptionalTransactionInput,
+        RpcOptionalTransactionInputVerboseData, RpcOptionalTransactionOutpoint,
+        RpcOptionalTransactionOutput, RpcOptionalUtxoEntry,
+    };
+
+    fn output(binding: Option<(u16, Hash)>) -> RpcOptionalTransactionOutput {
+        RpcOptionalTransactionOutput {
+            value: Some(10_000_000),
+            script_public_key: None,
+            verbose_data: None,
+            covenant: binding.map(|(i, id)| RpcCovenantBinding::new(i, id).into()),
+        }
+    }
+
+    fn sample(spent: Option<Hash>) -> RpcOptionalTransaction {
+        RpcOptionalTransaction {
+            version: Some(1),
+            inputs: vec![RpcOptionalTransactionInput {
+                previous_outpoint: Some(RpcOptionalTransactionOutpoint {
+                    transaction_id: Some(Hash::from_bytes([7; 32])),
+                    index: Some(1),
+                }),
+                signature_script: None,
+                sequence: None,
+                sig_op_count: Some(0),
+                compute_budget: Some(0),
+                verbose_data: Some(RpcOptionalTransactionInputVerboseData {
+                    utxo_entry: Some(RpcOptionalUtxoEntry::new(
+                        Some(10_002_036), None, None, Some(false), None, spent,
+                    )),
+                }),
+            }],
+            outputs: vec![output(None)],
+            lock_time: None,
+            subnetwork_id: None,
+            gas: None,
+            payload: None,
+            storage_mass: None,
+            verbose_data: None,
+        }
+    }
+
+    #[test]
+    fn split_and_mixed_bindings_preserve_positions() {
+        let id = Hash::from_bytes([1; 32]);
+        let other = Hash::from_bytes([2; 32]);
+        let mut tx = sample(Some(id));
+        tx.inputs.extend(sample(None).inputs);
+        tx.outputs = vec![
+            output(Some((0, id))),
+            output(None),
+            output(Some((0, id))),
+            output(Some((1, other))),
+        ];
+        let inputs = map_inputs(&tx).unwrap().unwrap();
+        let outputs = map_outputs(&tx).unwrap().unwrap();
+        assert_eq!(inputs[0].covenant_id, Some(vec![1; 32]));
+        assert_eq!(inputs[0].previous_outpoint_index, Some(1));
+        assert_eq!(inputs[1].covenant_id, None);
+        for i in [0, 2] {
+            assert_eq!(outputs[i].index as usize, i);
+            assert_eq!(outputs[i].authorizing_input, Some(0));
+            assert_eq!(outputs[i].covenant_id, inputs[0].covenant_id);
+        }
+        assert_eq!(outputs[1].authorizing_input, None);
+        assert_eq!(outputs[1].covenant_id, None);
+        assert_eq!(outputs[3].authorizing_input, Some(1));
+        assert_eq!(outputs[3].covenant_id, Some(vec![2; 32]));
+    }
+
+    #[test]
+    fn spam_pattern_excludes_genesis_and_spend_without_successor() {
+        let spam = |tx: &RpcOptionalTransaction| {
+            is_likely_spam(&None, Some(1624), &map_inputs(tx).unwrap(), &map_outputs(tx).unwrap())
+        };
+        let mut tx = sample(None);
+        assert!(spam(&tx));
+        tx.outputs[0].covenant = Some(RpcNullableCovenantBinding(None));
+        assert!(spam(&tx));
+        tx.version = Some(0);
+        assert!(spam(&tx));
+
+        let id = Hash::from_bytes([3; 32]);
+        let mut genesis = sample(None);
+        genesis.outputs[0] = output(Some((0, id)));
+        assert!(!spam(&genesis));
+        let mut spend = sample(Some(id));
+        spend.version = Some(0);
+        assert!(!spam(&spend));
+    }
+
+    #[test]
+    fn rejects_invalid_bindings_and_incomplete_spent_data() {
+        let mut tx = sample(None);
+        let id = Hash::from_bytes([9; 32]);
+        tx.outputs[0] = output(Some((1, id)));
+        assert!(map_outputs(&tx).is_err());
+        tx.outputs[0] = output(Some((0, id)));
+        tx.version = Some(0);
+        assert!(map_outputs(&tx).is_err());
+        tx.inputs[0].verbose_data.as_mut().unwrap().utxo_entry = None;
+        assert!(map_inputs(&tx).is_err());
+    }
 }

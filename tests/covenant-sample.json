@@ -1,0 +1,278 @@
+{
+  "observed_utc": "2026-12-30",
+  "network": "mainnet",
+  "scope": "Ten selected transactions, limited to covenant-bearing inputs and outputs. All indexes are zero-based. Each event identifies just one candidate ID even when a transaction touches multiple IDs.",
+  "event_source": "https://kascov.io/data/mainnet/events",
+  "bindings_source": "https://api.kaspa.org/transactions/search",
+  "validation": "Matched transaction ID, accepting block, DAA score, previous outpoints, output amounts and authorizing input positions in Kascan's test database. The database does not yet store the IDs or authorizing input links.",
+  "transactions": [
+    {
+      "transaction_id": "abcb028dfb787f298f9949eee76bac6e0fc5d02859b4a9c3eda2eca5f94553da",
+      "accepted_by": "0f091746f6d6f2b03ae00fa4b3cbf6da956aecfb7b7c5d167b9815c84ce008e0",
+      "accepting_daa": 474337859,
+      "event_kind": "genesis",
+      "event_covenant_id": "901be291efb290173ae8c021842fad986e73b878bff72d3405821b7ed0136270",
+      "bound_inputs": [],
+      "bound_outputs": [
+        {
+          "index": 0,
+          "amount_sompi": 100000000,
+          "covenant_id": "901be291efb290173ae8c021842fad986e73b878bff72d3405821b7ed0136270",
+          "authorizing_input": 0
+        }
+      ]
+    },
+    {
+      "transaction_id": "5a9df9bcbc3fc9ac31ec1ebb18e3716d1932158830b8b59bd6bfcc07ae25c385",
+      "accepted_by": "dde1e86dffa04097628cec93afd4f67ca1acdc4a699a129a3be4167ad8eb7214",
+      "accepting_daa": 487061357,
+      "event_kind": "transition",
+      "event_covenant_id": "1ded674f1de7cf737278684f1512d2c465847c560d0359aa17b2d6f39707348b",
+      "bound_inputs": [
+        {
+          "index": 0,
+          "previous_outpoint_hash": "72ea1b7a9566c44dabc020562a4f0a2a79e837aed8c2a8f0bb102b3890e13545",
+          "previous_outpoint_index": 1,
+          "covenant_id": "1ded674f1de7cf737278684f1512d2c465847c560d0359aa17b2d6f39707348b"
+        }
+      ],
+      "bound_outputs": [
+        {
+          "index": 1,
+          "amount_sompi": 62214926,
+          "covenant_id": "1ded674f1de7cf737278684f1512d2c465847c560d0359aa17b2d6f39707348b",
+          "authorizing_input": 0
+        }
+      ]
+    },
+    {
+      "transaction_id": "f8508d89d65bb5d3557ac34ee4cb85c50d27f5a3c784f3625713dddff1c111e2",
+      "accepted_by": "be7da233b3ac42333b39a2469dc3a6c00e15126b200f1f2d790c862df876ab6a",
+      "accepting_daa": 487187189,
+      "event_kind": "burn",
+      "event_covenant_id": "79b2140ab38c2710c0d8f782276ec99327ea4c8f9135ad2b34b855ef7526f9f9",
+      "bound_inputs": [
+        {
+          "index": 0,
+          "previous_outpoint_hash": "305d64905ddd723191256fcf88528c172ef6524f84cc9927a84970bd46ea7436",
+          "previous_outpoint_index": 0,
+          "covenant_id": "79b2140ab38c2710c0d8f782276ec99327ea4c8f9135ad2b34b855ef7526f9f9"
+        }
+      ],
+      "bound_outputs": []
+    },
+    {
+      "transaction_id": "ac617720ae2b7ae3407e2dbd03690c1e242013e391559f8160ec95b3a60a5c06",
+      "accepted_by": "641dc22461fc6817fd83481be357884105d7df0dd9e82fd0078d1a8179e9ea3f",
+      "accepting_daa": 505000027,
+      "event_kind": "genesis",
+      "event_covenant_id": "b2fa6d69da78f78e483f6535cf9fd8be1b2c0b9988cd4e82ff7db52d3be38590",
+      "bound_inputs": [],
+      "bound_outputs": [
+        {
+          "index": 0,
+          "amount_sompi": 3200000000,
+          "covenant_id": "b2fa6d69da78f78e483f6535cf9fd8be1b2c0b9988cd4e82ff7db52d3be38590",
+          "authorizing_input": 0
+        }
+      ]
+    },
+    {
+      "transaction_id": "0ca255fc262989b5c12650da4fc7da353d5c3b5fcd1efb873a93c29faad98e69",
+      "accepted_by": "e78596a5c6632115b25d7fa4fbd1b48d81bc194054d051282527aa93a9979d2a",
+      "accepting_daa": 505005524,
+      "event_kind": "burn",
+      "event_covenant_id": "b2fa6d69da78f78e483f6535cf9fd8be1b2c0b9988cd4e82ff7db52d3be38590",
+      "bound_inputs": [
+        {
+          "index": 0,
+          "previous_outpoint_hash": "7a2ec3ac75030b1081e497e027e41d1713c01b8226b54faf159ba3c82bab9023",
+          "previous_outpoint_index": 0,
+          "covenant_id": "b2fa6d69da78f78e483f6535cf9fd8be1b2c0b9988cd4e82ff7db52d3be38590"
+        }
+      ],
+      "bound_outputs": []
+    },
+    {
+      "transaction_id": "9628fa285ba50f04b162722eeb9ff48cdcc4a6e5d239f2d0503a8644622b0578",
+      "accepted_by": "4234dd311c9bbfcfa55d40007964f660d6bb6b902d3bce6f62034c86cbc8237e",
+      "accepting_daa": 532032327,
+      "event_kind": "transition",
+      "event_covenant_id": "2629ae955c5874c80d90526ba91f40a4ee52a1da54ae8dbfab53d4b41ef64274",
+      "bound_inputs": [
+        {
+          "index": 0,
+          "previous_outpoint_hash": "7c5895250b0b3cd1625dff113d5912b8b9136193aa869a1c74593d5a604f0688",
+          "previous_outpoint_index": 0,
+          "covenant_id": "c943d5e6c0dd60823ef09b7a333a40766194977adcb00583cddc01c12282f4be"
+        },
+        {
+          "index": 1,
+          "previous_outpoint_hash": "7c5895250b0b3cd1625dff113d5912b8b9136193aa869a1c74593d5a604f0688",
+          "previous_outpoint_index": 1,
+          "covenant_id": "2629ae955c5874c80d90526ba91f40a4ee52a1da54ae8dbfab53d4b41ef64274"
+        }
+      ],
+      "bound_outputs": [
+        {
+          "index": 0,
+          "amount_sompi": 3289767000000,
+          "covenant_id": "c943d5e6c0dd60823ef09b7a333a40766194977adcb00583cddc01c12282f4be",
+          "authorizing_input": 0
+        },
+        {
+          "index": 1,
+          "amount_sompi": 50000000,
+          "covenant_id": "2629ae955c5874c80d90526ba91f40a4ee52a1da54ae8dbfab53d4b41ef64274",
+          "authorizing_input": 1
+        },
+        {
+          "index": 2,
+          "amount_sompi": 50000000,
+          "covenant_id": "2629ae955c5874c80d90526ba91f40a4ee52a1da54ae8dbfab53d4b41ef64274",
+          "authorizing_input": 1
+        }
+      ]
+    },
+    {
+      "transaction_id": "71cd2f2940228b0eb9ab4e43a383d80cdd7fd803bd30c9b1b82ae55c8df541a1",
+      "accepted_by": "dc8d1d09c948923af40b986e85cb2e868076c1aba4d9949e2944adbd91abc631",
+      "accepting_daa": 558004936,
+      "event_kind": "transition",
+      "event_covenant_id": "10f2155ebcd2e0cd55cc9354f78d43fa4e8b9f93de98683919d1f490da726c4f",
+      "bound_inputs": [
+        {
+          "index": 0,
+          "previous_outpoint_hash": "00252d3b81da466ac9870bfe40603453781a09dd17b45869150ac6f143483d38",
+          "previous_outpoint_index": 0,
+          "covenant_id": "10f2155ebcd2e0cd55cc9354f78d43fa4e8b9f93de98683919d1f490da726c4f"
+        },
+        {
+          "index": 1,
+          "previous_outpoint_hash": "00252d3b81da466ac9870bfe40603453781a09dd17b45869150ac6f143483d38",
+          "previous_outpoint_index": 1,
+          "covenant_id": "7a98370c0d6b037c28089d7b77cd8229120804cb416ef592ddb99e23820544e4"
+        }
+      ],
+      "bound_outputs": [
+        {
+          "index": 0,
+          "amount_sompi": 51748748000000,
+          "covenant_id": "10f2155ebcd2e0cd55cc9354f78d43fa4e8b9f93de98683919d1f490da726c4f",
+          "authorizing_input": 0
+        },
+        {
+          "index": 1,
+          "amount_sompi": 50000000,
+          "covenant_id": "7a98370c0d6b037c28089d7b77cd8229120804cb416ef592ddb99e23820544e4",
+          "authorizing_input": 1
+        },
+        {
+          "index": 2,
+          "amount_sompi": 50000000,
+          "covenant_id": "7a98370c0d6b037c28089d7b77cd8229120804cb416ef592ddb99e23820544e4",
+          "authorizing_input": 1
+        }
+      ]
+    },
+    {
+      "transaction_id": "b058d79871a7c092418b25421e83fff49f89dedc49bd3d41e1c52dbd88dafc23",
+      "accepted_by": "9bc4b7327207a5a19f80c199fbae0bfde8ef573165aa3e27a04e64c6d82f088d",
+      "accepting_daa": 584000264,
+      "event_kind": "transition",
+      "event_covenant_id": "0343cf6d6e57dfd65d07fe488b8bd9f82616780aba9ef5c4e037964b660eb541",
+      "bound_inputs": [
+        {
+          "index": 0,
+          "previous_outpoint_hash": "1c58d3dd863321bca2bcb5d809ae8172c59a838bcb617706f68e43e5a25864f8",
+          "previous_outpoint_index": 1,
+          "covenant_id": "0343cf6d6e57dfd65d07fe488b8bd9f82616780aba9ef5c4e037964b660eb541"
+        },
+        {
+          "index": 1,
+          "previous_outpoint_hash": "1c58d3dd863321bca2bcb5d809ae8172c59a838bcb617706f68e43e5a25864f8",
+          "previous_outpoint_index": 2,
+          "covenant_id": "592404037e7d5ab2154c3dac9f26da08e94e325d7192a8d20edae1bfe8068086"
+        }
+      ],
+      "bound_outputs": [
+        {
+          "index": 1,
+          "amount_sompi": 200000000,
+          "covenant_id": "0343cf6d6e57dfd65d07fe488b8bd9f82616780aba9ef5c4e037964b660eb541",
+          "authorizing_input": 0
+        },
+        {
+          "index": 2,
+          "amount_sompi": 1068098072595,
+          "covenant_id": "592404037e7d5ab2154c3dac9f26da08e94e325d7192a8d20edae1bfe8068086",
+          "authorizing_input": 1
+        },
+        {
+          "index": 3,
+          "amount_sompi": 200000000,
+          "covenant_id": "592404037e7d5ab2154c3dac9f26da08e94e325d7192a8d20edae1bfe8068086",
+          "authorizing_input": 1
+        }
+      ]
+    },
+    {
+      "transaction_id": "2270664f055e0ce8233b250c7318254dcc1b784c70b9f9bc13c441c55748fedf",
+      "accepted_by": "3c69c35fcd238823562bd75dd6fd4da5675d779cfa9bf93c571ef63c4145f4f9",
+      "accepting_daa": 610003761,
+      "event_kind": "transition",
+      "event_covenant_id": "41d44970ba6307bcec418f677fd253778d0ffa47750d179dff647061aa6c0d40",
+      "bound_inputs": [
+        {
+          "index": 0,
+          "previous_outpoint_hash": "e6655c1315d134e3e242f305791090a36f81d86d327bea3cf341c0b6be4b4ade",
+          "previous_outpoint_index": 1,
+          "covenant_id": "41d44970ba6307bcec418f677fd253778d0ffa47750d179dff647061aa6c0d40"
+        }
+      ],
+      "bound_outputs": [
+        {
+          "index": 0,
+          "amount_sompi": 10000000,
+          "covenant_id": "41d44970ba6307bcec418f677fd253778d0ffa47750d179dff647061aa6c0d40",
+          "authorizing_input": 0
+        },
+        {
+          "index": 1,
+          "amount_sompi": 100000000,
+          "covenant_id": "41d44970ba6307bcec418f677fd253778d0ffa47750d179dff647061aa6c0d40",
+          "authorizing_input": 0
+        }
+      ]
+    },
+    {
+      "transaction_id": "ff4aceb01bae066749c1417d4f18eaa630806be9c47c322e5f50873a433e05d7",
+      "accepted_by": "1957723fe1e1d89d299a0aa44e3805e5edd8ac4a29fa4993d3580dff90477181",
+      "accepting_daa": 630682466,
+      "event_kind": "transition",
+      "event_covenant_id": "002b3443d0575cf5bbef13666b0d6f14fa9856071b443a8f7d048aa6ed33a119",
+      "bound_inputs": [
+        {
+          "index": 0,
+          "previous_outpoint_hash": "552df39ce8d1b18e1d5074454fd1bfc1373d573f8dbf3d4c74361ab36c70ea06",
+          "previous_outpoint_index": 1,
+          "covenant_id": "002b3443d0575cf5bbef13666b0d6f14fa9856071b443a8f7d048aa6ed33a119"
+        }
+      ],
+      "bound_outputs": [
+        {
+          "index": 0,
+          "amount_sompi": 10000000,
+          "covenant_id": "002b3443d0575cf5bbef13666b0d6f14fa9856071b443a8f7d048aa6ed33a119",
+          "authorizing_input": 0
+        },
+        {
+          "index": 1,
+          "amount_sompi": 100000000,
+          "covenant_id": "002b3443d0575cf5bbef13666b0d6f14fa9856071b443a8f7d048aa6ed33a119",
+          "authorizing_input": 0
+        }
+      ]
+    }
+  ]
+}

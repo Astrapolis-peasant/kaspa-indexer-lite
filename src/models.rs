@@ -9,6 +9,7 @@ pub struct TransactionInput {
     pub sig_op_count:             Option<i16>,
     pub previous_outpoint_script: Option<Vec<u8>>,
     pub previous_outpoint_amount: Option<i64>,
+    pub covenant_id:              Option<Vec<u8>>,
 }
 
 #[derive(sqlx::Type, Clone)]
@@ -18,6 +19,8 @@ pub struct TransactionOutput {
     pub amount:                    Option<i64>,
     pub script_public_key:         Option<Vec<u8>>,
     pub script_public_key_address: Option<String>,
+    pub covenant_id:               Option<Vec<u8>>,
+    pub authorizing_input:         Option<i32>,
 }
 
 // DB row structs

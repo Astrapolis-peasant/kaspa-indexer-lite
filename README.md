@@ -26,7 +26,7 @@ kaspad (borsh wRPC :17110)
 | `transactions` | VCP consumer | Tx data with inputs/outputs as composite type arrays. Includes `is_spam` flag. Spam txs pruned with their dag_blocks. |
 | `addresses_transactions` | VCP consumer | Address → tx lookup (Rust-side deduped). Spam entries pruned with their transactions. |
 
-Each table has a single writer — no cross-writer lock contention, no deadlocks.
+The VCP and DAG consumers write different tables. Covenant backfill locks only the affected transaction rows in each batch.
 
 Each transaction stores:
 - `block_hash` — the DAG block that included the transaction
@@ -34,9 +34,15 @@ Each transaction stores:
 - `is_spam` — detected at insert time (1-in/1-out, mass=1624, fee=2036, <1 KAS output)
 - `inputs` / `outputs` — composite type arrays (not JSONB)
 
+## Covenant indexing
+
+Full VCP responses supply KIP-20 input IDs and output bindings. Ordinary transactions need no new rows. The new columns live inside the existing input and output arrays. A partial GIN index accelerates ID lookups. Spends can be recorded even if the creator predates the database.
+
+For an existing installation, coordinate migration 002 with the binary switch. See [the migration, backfill and verification guide](backfill/README.md) before upgrading. A new installation should apply `schema.sql` with `psql -f` from a complete checkout.
+
 ## Spam detection
 
-Transactions are flagged as spam at insert time based on:
+The writer always keeps transactions that spend or create covenant outputs. It flags other transactions as spam when all of these conditions apply.
 - Not a coinbase transaction
 - Exactly 1 input and 1 output
 - Compute mass = 1624
@@ -56,9 +62,9 @@ Chain blocks and non-spam transactions are never pruned.
 
 ## Requirements
 
-- Rust 1.93.1+
+- Rust 1.96.1 (pinned)
 - PostgreSQL 14+ (17 recommended)
-- kaspad v1.1.0+ with `--rpclisten-borsh` enabled
+- kaspad v2.3.0 with `--rpclisten-borsh` enabled
 
 ## Setup
 
@@ -91,7 +97,7 @@ kaspad --utxoindex --rpclisten-borsh --rpclisten-json --ram-scale=1.0
 ### Build and run
 
 ```bash
-cargo build --release
+cargo build --locked --release
 ./target/release/kaspa-indexer-lite -d postgresql://postgres:postgres@localhost/kaspa_indexer_lite
 ```
 
@@ -117,7 +123,7 @@ On chain reorganization, the VCP response includes `removed_chain_block_hashes`.
 
 `dag_blocks` is untouched — the reorged blocks are still valid DAG blocks, they're just not on the virtual chain anymore.
 
-The same VCP response's `added_chain_block_hashes` insert the new chain into `chain_blocks`; txs are re-linked via the transactions UPSERT (`ON CONFLICT DO UPDATE SET accepted_by, block_hash, block_time, is_spam = EXCLUDED.*`).
+The consumer acknowledges a removals-only page with the surviving tip before fetching again. On reacceptance, the writer refreshes the transaction's acceptance, containing block, hash, mass, input and output arrays, and spam flag.
 
 Deep reorgs beyond the pruning window surface as a VCP error and require a manual reset (truncate the indexer DB and re-sync from pruning point).
 

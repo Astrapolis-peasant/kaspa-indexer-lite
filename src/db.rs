@@ -40,7 +40,7 @@ pub async fn handle_reorg(pool: &PgPool, removed_hashes: &[Hash]) {
 /// Max-blue_score block in `dag_blocks` — resume checkpoint for the DAG fetcher.
 pub async fn load_dag_tip(pool: &PgPool) -> Option<Hash> {
     let row: Option<(Vec<u8>,)> =
-        sqlx::query_as("SELECT hash FROM dag_blocks ORDER BY blue_score DESC NULLS LAST LIMIT 1")
+        sqlx::query_as("SELECT hash FROM dag_blocks WHERE blue_score IS NOT NULL ORDER BY blue_score DESC LIMIT 1")
             .fetch_optional(pool)
             .await
             .expect("load dag tip");
@@ -51,7 +51,7 @@ pub async fn load_dag_tip(pool: &PgPool) -> Option<Hash> {
 /// the `last_committed` reset target after a reorg.
 pub async fn load_tip_hash(pool: &PgPool) -> Option<Hash> {
     let row: Option<(Vec<u8>,)> =
-        sqlx::query_as("SELECT hash FROM chain_blocks ORDER BY blue_score DESC NULLS LAST LIMIT 1")
+        sqlx::query_as("SELECT hash FROM chain_blocks WHERE blue_score IS NOT NULL ORDER BY blue_score DESC LIMIT 1")
             .fetch_optional(pool)
             .await
             .expect("load chain tip");
@@ -116,6 +116,10 @@ pub async fn commit_index_batch(pool: &PgPool, batch: &IndexBatch) -> (usize, us
                  accepted_by = EXCLUDED.accepted_by,
                  block_hash  = EXCLUDED.block_hash,
                  block_time  = EXCLUDED.block_time,
+                 hash        = EXCLUDED.hash,
+                 mass        = EXCLUDED.mass,
+                 inputs      = EXCLUDED.inputs,
+                 outputs     = EXCLUDED.outputs,
                  is_spam     = EXCLUDED.is_spam",
             placeholders(chunk.len(), 12)
         );

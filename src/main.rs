@@ -12,7 +12,8 @@ use kaspa_rpc_core::api::rpc::RpcApi;
 use kaspa_rpc_core::{GetVirtualChainFromBlockV2Response, RpcBlock, RpcDataVerbosityLevel};
 use log::{debug, info, warn};
 use sqlx::postgres::PgPoolOptions;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
+use tokio::task::JoinSet;
 
 use crate::db::{commit_dag_blocks, commit_index_batch, handle_reorg, load_dag_tip, load_tip_hash};
 use crate::processor::{build_dag_block_rows, build_index_batches};
@@ -49,7 +50,7 @@ struct Args {
     db_pool_size: u32,
 
     /// Enable pruning of expired dag blocks and spam transactions
-    #[arg(long, default_value_t = true)]
+    #[arg(long, action = clap::ArgAction::Set, num_args = 0..=1, default_missing_value = "true", default_value_t = true)]
     prune: bool,
 }
 
@@ -111,13 +112,17 @@ async fn main() {
             }
         };
 
-        let (vcp_sender, mut vcp_receiver) = mpsc::channel::<GetVirtualChainFromBlockV2Response>(5);
+        // A removals-only page has no new cursor. Wait for the consumer to
+        // commit the rollback and return the surviving tip on that page only.
+        type VcpPage = (GetVirtualChainFromBlockV2Response, Option<oneshot::Sender<Option<Hash>>>);
+        let (vcp_sender, mut vcp_receiver) = mpsc::channel::<VcpPage>(5);
         let (dag_sender, mut dag_receiver) = mpsc::channel::<Vec<RpcBlock>>(5);
 
         let page_size    = args.page_size;
         let min_conf     = args.min_confirmations;
 
-        let fetcher_task = tokio::spawn(async move {
+        let mut tasks = JoinSet::new();
+        tasks.spawn(async move {
             let client = vcp_client;
             let mut fetch_from = start_hash;
             loop {
@@ -140,10 +145,18 @@ async fn main() {
                                 t0.elapsed().as_secs_f64(),
                                 fetch_from,
                             );
-                            if vcp_sender.send(response).await.is_err() {
+                            if vcp_sender.send((response, None)).await.is_err() {
                                 break;
                             }
                         } else {
+                            if !response.removed_chain_block_hashes.is_empty() {
+                                let (ack, tip) = oneshot::channel();
+                                if vcp_sender.send((response, Some(ack))).await.is_err() {
+                                    break;
+                                }
+                                let Ok(Some(hash)) = tip.await else { break };
+                                fetch_from = hash;
+                            }
                             debug!("at tip, sleeping");
                             tokio::time::sleep(poll_interval).await;
                         }
@@ -159,11 +172,20 @@ async fn main() {
         });
 
         let db_pool = pool.clone();
-        let consumer_task = tokio::spawn(async move {
+        tasks.spawn(async move {
             // Previous chain block on the virtual chain — used so each new
             // chain block can record its selected_parent = previous one.
             let mut last_committed: Option<Hash> = Some(start_hash);
-            while let Some(response) = vcp_receiver.recv().await {
+            while let Some((response, ack)) = vcp_receiver.recv().await {
+                let added_hashes  = &response.added_chain_block_hashes;
+                let chain_entries = &response.chain_block_accepted_transactions;
+                if added_hashes.len() != chain_entries.len()
+                    || added_hashes.iter().zip(chain_entries.iter())
+                        .any(|(hash, entry)| Some(*hash) != entry.chain_block_header.hash)
+                {
+                    warn!("VCP added hashes and acceptance data disagree, retrying from DB tip");
+                    break;
+                }
                 if !response.removed_chain_block_hashes.is_empty() {
                     warn!("Reorg: removing {} chain blocks", response.removed_chain_block_hashes.len());
                     handle_reorg(&db_pool, &response.removed_chain_block_hashes).await;
@@ -173,14 +195,18 @@ async fn main() {
                     last_committed = load_tip_hash(&db_pool).await;
                 }
 
-                let added_hashes  = &response.added_chain_block_hashes;
-                let chain_entries = &response.chain_block_accepted_transactions;
-
-                if added_hashes.is_empty() {
+                if let Some(ack) = ack {
+                    let _ = ack.send(last_committed);
                     continue;
                 }
 
-                let index_batches = build_index_batches(chain_entries, page_size, last_committed);
+                let index_batches = match build_index_batches(chain_entries, page_size, last_committed) {
+                    Ok(batches) => batches,
+                    Err(err) => {
+                        warn!("Invalid VCP data, retrying from DB tip: {err}");
+                        break;
+                    }
+                };
 
                 for (i, index_batch) in index_batches.iter().enumerate() {
                     let t0         = Instant::now();
@@ -201,7 +227,7 @@ async fn main() {
         });
 
         let dag_pool = pool.clone();
-        let dag_fetcher_task = tokio::spawn(async move {
+        tasks.spawn(async move {
             let mut low = dag_start;
             loop {
                 let t0 = Instant::now();
@@ -240,7 +266,7 @@ async fn main() {
             drop(dag_client);
         });
 
-        let dag_consumer_task = tokio::spawn(async move {
+        tasks.spawn(async move {
             while let Some(blocks) = dag_receiver.recv().await {
                 let t0 = Instant::now();
                 let rows = build_dag_block_rows(&blocks);
@@ -249,13 +275,26 @@ async fn main() {
             }
         });
 
-        tokio::select! {
-            _ = fetcher_task      => { warn!("VCP fetcher exited — reconnecting in 5s"); }
-            _ = consumer_task     => { warn!("VCP consumer exited — reconnecting in 5s"); }
-            _ = dag_fetcher_task  => { warn!("DAG fetcher exited — reconnecting in 5s"); }
-            _ = dag_consumer_task => { warn!("DAG consumer exited — reconnecting in 5s"); }
-        }
-
+        // Dropping plain JoinHandles would leave old writers running after a retry.
+        warn!("Indexer task exited ({:?}), reconnecting in 5s", tasks.join_next().await);
+        tasks.shutdown().await;
         tokio::time::sleep(Duration::from_secs(5)).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pruning_can_be_paused_for_replay() {
+        for (flag, expected) in [
+            (vec![], true),
+            (vec!["--prune"], true),
+            (vec!["--prune", "false"], false),
+        ] {
+            let args = Args::try_parse_from(["indexer", "-d", "test"].into_iter().chain(flag)).unwrap();
+            assert_eq!(args.prune, expected);
+        }
     }
 }
