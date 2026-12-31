@@ -1,6 +1,7 @@
 [package]
 name = "kaspa-indexer-lite"
 version = "0.1.0"
+default-run = "kaspa-indexer-lite"
 edition = "2024"
 rust-version = "1.96.1"
 license = "MIT"
@@ -10,14 +11,20 @@ name = "kaspa-indexer-lite"
 path = "src/main.rs"
 
 [dependencies]
+blake2b_simd = "1.0.4"
+sha2 = "0.10.9"
+hex = "0.4.3"
 kaspa-wrpc-client = "=2.3.0"
 kaspa-rpc-core    = "=2.3.0"
 kaspa-hashes      = "=2.3.0"
 tokio             = { version = "1.50.0", features = ["default", "signal"] }
-sqlx              = { version = "0.8.6", features = ["runtime-tokio", "tls-rustls-ring-native-roots", "postgres"] }
+sqlx              = { version = "0.8.6", features = ["runtime-tokio", "tls-rustls-ring-native-roots", "postgres", "rust_decimal", "json"] }
 clap              = { version = "4.5.60", features = ["cargo", "derive"] }
 log               = "0.4.29"
 env_logger        = "0.11.9"
+
+[dev-dependencies]
+serde_json = "1"
 
 [profile.release]
 lto = "thin"

@@ -1,6 +1,6 @@
 mod db;
 mod kaspad;
-mod models;
+use kaspa_indexer_lite::models;
 mod processor;
 mod pruner;
 
@@ -16,7 +16,7 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinSet;
 
 use crate::db::{commit_dag_blocks, commit_index_batch, handle_reorg, load_dag_tip, load_tip_hash};
-use crate::processor::{build_dag_block_rows, build_index_batches};
+use crate::processor::{SignatureScripts, build_dag_block_rows, build_index_batches};
 
 #[derive(Parser, Debug)]
 #[command(name = "indexer-lite", about = "Kaspa VCP indexer (borsh wRPC)")]
@@ -49,6 +49,11 @@ struct Args {
     #[arg(long, default_value_t = 4)]
     db_pool_size: u32,
 
+    /// Persist input scripts for all, covenant-related, or no transactions.
+    /// KCC-20 decoding always gets the original RPC data.
+    #[arg(long, value_enum, default_value = "all")]
+    signature_scripts: SignatureScripts,
+
     /// Enable pruning of expired dag blocks and spam transactions
     #[arg(long, action = clap::ArgAction::Set, num_args = 0..=1, default_missing_value = "true", default_value_t = true)]
     prune: bool,
@@ -66,9 +71,27 @@ async fn main() {
         .await
         .expect("connect to database");
 
+    // Fail before advancing a checkpoint on a database missing migration 004.
+    sqlx::query("SELECT transaction_id,token_id,owner,owner_scheme,amount,extension
+                 FROM public.kcc20_deltas LIMIT 0")
+        .execute(&pool).await.expect("apply migrations/004_kcc20.sql before starting the writer");
+
+    sqlx::query("SELECT script,template,owner_scheme,owner,amount,extension
+                 FROM public.kcc20_states LIMIT 0")
+        .execute(&pool).await.expect("apply migrations/006_kcc20_states.sql before starting the writer");
+
+    sqlx::query("SELECT script,kind,remaining FROM public.kcc20_issuers LIMIT 0")
+        .execute(&pool).await.expect("apply migrations/007_kcc20_issuers.sql before starting the writer");
+
+    // Check the new columns before the pruner or either fetcher can run.
+    sqlx::query("SELECT storage_mass, lock_time, gas, extra,
+                        (inputs[1]).compute_budget, (inputs[1]).sequence, (inputs[1]).signature_script
+                 FROM public.transactions LIMIT 0")
+        .execute(&pool).await.expect("apply migrations/005_transaction_fields.sql before starting the writer");
+
     info!(
-        "indexer-lite | kaspad={} | page_size={} | min_conf={}",
-        args.kaspad_ws, args.page_size, args.min_confirmations
+        "indexer-lite | kaspad={} | page_size={} | min_conf={} | signature_scripts={:?}",
+        args.kaspad_ws, args.page_size, args.min_confirmations, args.signature_scripts
     );
 
     let poll_interval = Duration::from_millis(args.poll_interval_ms);
@@ -200,7 +223,7 @@ async fn main() {
                     continue;
                 }
 
-                let index_batches = match build_index_batches(chain_entries, page_size, last_committed) {
+                let index_batches = match build_index_batches(chain_entries, page_size, last_committed, args.signature_scripts) {
                     Ok(batches) => batches,
                     Err(err) => {
                         warn!("Invalid VCP data, retrying from DB tip: {err}");
@@ -214,6 +237,9 @@ async fn main() {
                     let tip        = added_hashes[chunk_end - 1];
                     let (tx_count, addr_count) = commit_index_batch(&db_pool, index_batch).await;
                     last_committed = Some(tip);
+                    if !index_batch.token_movements.is_empty() {
+                        info!("KCC-20: {} signed owner changes", index_batch.token_movements.len());
+                    }
                     info!(
                         "+{:4} blocks | {:6} tx | {:6} addr | {:.2}s | {}",
                         index_batch.chain_blocks.len(),
@@ -285,6 +311,12 @@ async fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn retains_all_signature_scripts_by_default() {
+        let args = Args::try_parse_from(["indexer", "-d", "test"]).unwrap();
+        assert!(matches!(args.signature_scripts, SignatureScripts::All));
+    }
 
     #[test]
     fn pruning_can_be_paused_for_replay() {

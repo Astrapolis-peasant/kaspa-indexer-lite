@@ -70,7 +70,11 @@ SELECT
   COALESCE(array_length(inputs, 1), 0)  AS input_count,
   COALESCE(array_length(outputs, 1), 0) AS output_count,
   inputs,
-  outputs
+  outputs,
+  storage_mass,
+  lock_time,
+  gas,
+  extra
 FROM public.transactions;
 
 -- Address → transaction mapping

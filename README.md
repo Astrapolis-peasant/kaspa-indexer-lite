@@ -24,6 +24,9 @@ kaspad (borsh wRPC :17110)
 | `dag_blocks` | DAG consumer | Every DAG block kaspad returns. Full header + `selected_parent`, `parents`, `tx_count`. Pruned after 7 days. |
 | `chain_blocks` | VCP consumer | Blocks on the virtual chain with full headers. `tx_count`, `selected_parent` (= previous chain block). Kept forever. |
 | `transactions` | VCP consumer | Tx data with inputs/outputs as composite type arrays. Includes `is_spam` flag. Spam txs pruned with their dag_blocks. |
+| `kcc20_deltas` | VCP consumer | Signed base-unit changes per token and owner. Reorgs remove affected rows. |
+| `kcc20_states` | VCP consumer and state importer | Verified token and issuer script interpretations. Each distinct script is stored once. |
+| `kcc20_issuers` | VCP consumer and state importer | Verified issuer kind and any proven remaining lifetime issuance allowance, keyed by script. |
 | `addresses_transactions` | VCP consumer | Address → tx lookup (Rust-side deduped). Spam entries pruned with their transactions. |
 
 The VCP and DAG consumers write different tables. Covenant backfill locks only the affected transaction rows in each batch.
@@ -34,11 +37,41 @@ Each transaction stores:
 - `is_spam` — detected at insert time (1-in/1-out, mass=1624, fee=2036, <1 KAS output)
 - `inputs` / `outputs` — composite type arrays (not JSONB)
 
+## Transaction fields
+
+The writer keeps the node's `storageMass`, `lockTime` and `gas` in `transactions.storage_mass`, `lock_time` and `gas`. The existing `mass` column still holds `verboseData.computeMass`. Each input stores `compute_budget`, `sequence` and an optional binary `signature_script`. The latter contains the unlocking data. The spent output's locking script is in `previous_outpoint_script`. Numeric zero and an empty script are distinct from SQL NULL. The four unsigned 64-bit fields use exact decimals, including the maximum sequence number.
+
+The nullable `extra` JSONB object reserves space for future transaction attributes. The writer leaves it NULL today. A new RPC field needs a compatible Borsh decoder and an explicit mapping before it can populate this object. Reaccepting the same full hash preserves existing extensions when the writer has none. A changed hash invalidates old extensions.
+
+Choose script retention with `--signature-scripts`. The KCC-20 decoder receives the full node response in every mode.
+
+| Value | Input scripts retained in PostgreSQL |
+|---|---|
+| `all` (default) | Every available script |
+| `covenants` | All inputs of transactions spending or creating a covenant-bound output, including genesis and spend-only transactions |
+| `none` | No scripts |
+
+The selection applies to each write, including reacceptance after a reorg. It does not change untouched rows. A pruned node may no longer have omitted scripts. Recovering those requires an archive.
+
+For an existing installation with the covenant and KCC-20 migrations applied, build the updated binaries, stop the old writer and any backfills that use the composite types, then run the following command against the indexer database.
+
+```sh
+psql -X -v ON_ERROR_STOP=1 "$DATABASE_URL" -f migrations/005_transaction_fields.sql
+psql -X -v ON_ERROR_STOP=1 "$DATABASE_URL" -f migrations/006_kcc20_states.sql
+psql -X -v ON_ERROR_STOP=1 "$DATABASE_URL" -f migrations/007_kcc20_issuers.sql
+```
+
+Start the matching writer at its saved checkpoint. The migration appends nullable fields without rewriting the transaction table. Historical values remain NULL until independently recovered or reaccepted. Older SQLx binaries cannot write the expanded input type. Keep a compatible rollback build or restore a matching backup. The standalone indexer's `views.sql` exposes the new fields when reapplied. Kascan maintains a separate explorer API projection.
+
 ## Covenant indexing
 
 Full VCP responses supply KIP-20 input IDs and output bindings. Ordinary transactions need no new rows. The new columns live inside the existing input and output arrays. A partial GIN index accelerates ID lookups. Spends can be recorded even if the creator predates the database.
 
 For an existing installation, coordinate migration 002 with the binary switch. See [the migration, backfill and verification guide](backfill/README.md) before upgrading. A new installation should apply `schema.sql` with `psql -f` from a complete checkout.
+
+## KCC-20 transfers and output states
+
+Existing installations need migrations 004 through 007 before starting this writer. After 007, replay the [state archive](backfill/KCC20.md#import-a-verified-state-archive) with issuer proofs and rebuild the explorer token snapshot. The live writer verifies token states against spent and created P2SH scripts, caches their owner and quantity and stores signed net changes. Query `public.kcc20_transfers` for accepted movements. The explorer stats runner derives balances and any verifiable maximum supply from accepted unspent outpoints and their verified scripts. A script may be used by many outputs or by none. Never sum the script cache to measure supply. The [KCC-20 guide](backfill/KCC20.md) covers historical recovery and checks.
 
 ## Spam detection
 
@@ -111,6 +144,7 @@ cargo build --locked --release
 -i, --poll-interval-ms <MS>    Poll interval when caught up [default: 1000]
 -s, --start-hash <HASH>        Override starting block hash
     --db-pool-size <N>         DB connection pool size [default: 4]
+    --signature-scripts <MODE> Persist scripts for all, covenants or none [default: all]
     --prune <BOOL>             Enable pruning [default: true]
 ```
 

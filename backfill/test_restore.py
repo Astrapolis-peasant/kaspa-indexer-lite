@@ -73,6 +73,22 @@ class MergeTest(unittest.TestCase):
 
 @unittest.skipUnless(os.getenv('TEST_DATABASE_URL'), 'set TEST_DATABASE_URL for disposable PostgreSQL')
 class PostgresTest(unittest.TestCase):
+    def test_migration_rejects_incompatible_layouts(self):
+        path = Path(__file__).resolve().parents[1] / 'migrations' / '005_transaction_fields.sql'
+        # Run the migration body under the test's rollback-only transaction.
+        sql = path.read_text().split('BEGIN;', 1)[1].rsplit('COMMIT;', 1)[0]
+        with psycopg.connect(os.environ['TEST_DATABASE_URL'], autocommit=True) as conn:
+            for ddl, error in [
+                ('ALTER TYPE public.transactions_inputs RENAME ATTRIBUTE sequence TO seq',
+                 'Incompatible transactions_inputs layout'),
+                ('ALTER TABLE public.transactions ALTER COLUMN gas SET DEFAULT 0',
+                 'Expected nullable transactions.gas'),
+            ]:
+                with self.subTest(ddl=ddl), conn.transaction(force_rollback=True):
+                    conn.execute(ddl)
+                    with self.assertRaisesRegex(psycopg.errors.RaiseException, error), conn.transaction():
+                        conn.execute(sql)
+
     def test_roundtrip(self):
         with psycopg.connect(os.environ['TEST_DATABASE_URL'], autocommit=True) as conn:
             load_types(conn)
@@ -80,11 +96,14 @@ class PostgresTest(unittest.TestCase):
                 conn.execute('INSERT INTO public.chain_blocks(hash,daa_score) VALUES (%s,10)', (BLOCK,))
                 conn.execute("""
                     INSERT INTO public.transactions
-                      (transaction_id,version,accepted_by,is_spam,inputs,outputs)
+                      (transaction_id,version,accepted_by,is_spam,inputs,outputs,
+                       storage_mass,lock_time,gas,extra)
                     VALUES (%s,1,%s,true,
-                            ARRAY[ROW(0,%s,1,0,'\\x0123',51,NULL)::public.transactions_inputs],
+                            ARRAY[ROW(0,%s,1,0,'\\x0123',51,NULL,65535,18446744073709551615,
+                                      '\\x00ff00')::public.transactions_inputs],
                             ARRAY[ROW(0,1,NULL,'change',NULL,NULL)::public.transactions_outputs,
-                                  ROW(1,50,'\\x12','bound',NULL,NULL)::public.transactions_outputs])
+                                  ROW(1,50,'\\x12','bound',NULL,NULL)::public.transactions_outputs],
+                            42,0,18446744073709551615,'{"future":{"enabled":true}}')
                 """, (TX, BLOCK, PREV))
                 bad = copy.deepcopy(record())
                 bad['bound_outputs'][0]['amount_sompi'] = 51
@@ -94,10 +113,14 @@ class PostgresTest(unittest.TestCase):
                 self.assertEqual(apply_batch(conn, [record()], True), 0)
                 row = conn.execute("""
                     SELECT is_spam,(inputs[1]).covenant_id,(inputs[1]).previous_outpoint_script,
-                           (outputs[1]).script_public_key_address,(outputs[2]).authorizing_input
+                           (outputs[1]).script_public_key_address,(outputs[2]).authorizing_input,
+                           (inputs[1]).compute_budget,(inputs[1]).sequence,(inputs[1]).signature_script,
+                           storage_mass,lock_time,gas,extra
                       FROM public.covenant_history(%s) WHERE transaction_id=%s
                 """, (ID, TX)).fetchone()
-                self.assertEqual(row, (False, ID, bytes.fromhex('0123'), 'change', 0))
+                self.assertEqual(row, (False, ID, bytes.fromhex('0123'), 'change', 0,
+                                       65535, 2**64 - 1, bytes.fromhex('00ff00'),
+                                       42, 0, 2**64 - 1, {'future': {'enabled': True}}))
                 bad = record()
                 bad['bound_inputs'][0]['covenant_id'] = TX.hex()
                 with self.assertRaisesRegex(ValueError, 'conflict'):

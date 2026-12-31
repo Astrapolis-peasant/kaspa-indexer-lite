@@ -4,11 +4,15 @@ The Rust writer uses full Borsh virtual-chain responses. It stores each input's 
 
 ## Existing installations
 
-Use a staging database first. Preserve a database backup and the matching old binary. The SQLx composite layout changes when migration 002 commits. Stop every old writer before applying it. Build the new writer first and record the current checkpoint. A service restart resumes from its database tip.
+Use a staging database first. Preserve a database backup and the matching old binary. The SQLx composite layout changes when migrations 002 and 005 commit. Stop every old writer before applying them. Build the new writer first and record the current checkpoint. A service restart resumes from its database tip.
 
 ```sh
 cargo build --locked --release
 psql -X -v ON_ERROR_STOP=1 "$DATABASE_URL" -f migrations/002_covenants.sql
+psql -X -v ON_ERROR_STOP=1 "$DATABASE_URL" -f migrations/004_kcc20.sql
+psql -X -v ON_ERROR_STOP=1 "$DATABASE_URL" -f migrations/005_transaction_fields.sql
+psql -X -v ON_ERROR_STOP=1 "$DATABASE_URL" -f migrations/006_kcc20_states.sql
+psql -X -v ON_ERROR_STOP=1 "$DATABASE_URL" -f migrations/007_kcc20_issuers.sql
 ```
 
 Start the new binary. Check that chain and DAG checkpoints advance. If legacy spam-flagged rows might expire during replay, start with `--prune false` and restart with pruning enabled after the import. Rows already pruned require recovery from a backup. The node needs Borsh wRPC and v2.3.0 covenant fields. The optional node covenant index is unnecessary for capture. When ready, build the partial index separately in autocommit mode. This can run with the new writer active and scans the existing table.
@@ -17,7 +21,9 @@ Start the new binary. Check that chain and DAG checkpoints advance. If legacy sp
 psql -X -v ON_ERROR_STOP=1 "$DATABASE_URL" -f migrations/003_covenant_index.sql
 ```
 
-Both scripts accept a repeat run. Migration 003 also collects planner statistics on the ID expression. After a large backfill or initial sync, run `ANALYZE public.transactions;` to refresh those statistics. If an interrupted build leaves an invalid index, inspect it and rebuild before relying on indexed queries. Reload any PostgREST schema cache. Consumers that serialize composite outputs directly will see the two new nullable fields. Existing input JSON projections must select the input ID to expose it externally. A rollback needs a binary compatible with the extended types or a matching database restore. Do not resume the old writer against the extended composites.
+These scripts accept a repeat run. Migration 003 also collects planner statistics on the ID expression. After a large backfill or initial sync, run `ANALYZE public.transactions;` to refresh those statistics. If an interrupted build leaves an invalid index, inspect it and rebuild before relying on indexed queries. Reload any PostgREST schema cache. Consumers that serialize composite outputs directly will see the two new nullable fields. Consumers serializing inputs directly may also receive large signature scripts, depending on [script retention](../README.md#transaction-fields). A rollback needs a binary compatible with the extended types or a matching database restore. Do not resume the old writer against the extended composites.
+
+Covenant repair preserves the additional attributes but does not recover any of them. For old rows these fields remain NULL.
 
 ## Backfill
 

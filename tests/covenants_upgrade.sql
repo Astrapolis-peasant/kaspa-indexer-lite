@@ -22,8 +22,10 @@ CREATE TEMP TABLE original AS SELECT pg_relation_filenode('public.transactions')
 
 \ir ../migrations/002_covenants.sql
 \ir ../migrations/003_covenant_index.sql
+\ir ../migrations/005_transaction_fields.sql
 \ir ../migrations/002_covenants.sql
 \ir ../migrations/003_covenant_index.sql
+\ir ../migrations/005_transaction_fields.sql
 
 DO $$
 BEGIN
@@ -41,11 +43,18 @@ BEGIN
           AND (outputs[1]).amount = 40
           AND (outputs[1]).script_public_key_address = 'legacy'
           AND (inputs[1]).covenant_id IS NULL
+          AND (inputs[1]).compute_budget IS NULL
+          AND (inputs[1]).sequence IS NULL
+          AND (inputs[1]).signature_script IS NULL
           AND (outputs[1]).covenant_id IS NULL
           AND (outputs[1]).authorizing_input IS NULL
           AND public.covenant_ids(inputs, outputs) = '{}'::bytea[]
     ) THEN
         RAISE EXCEPTION 'Legacy arrays or dependent view changed unexpectedly';
+    END IF;
+    IF EXISTS (SELECT FROM public.transactions WHERE storage_mass IS NOT NULL
+               OR lock_time IS NOT NULL OR gas IS NOT NULL OR extra IS NOT NULL) THEN
+        RAISE EXCEPTION 'Legacy transaction fields must be unknown';
     END IF;
 END
 $$;

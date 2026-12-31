@@ -22,10 +22,12 @@ def number(value, upper=2**63 - 1):
 
 
 def load_types(conn):
-    for name, fields in [('transactions_inputs', ['covenant_id']),
-                         ('transactions_outputs', ['covenant_id', 'authorizing_input'])]:
+    # Migration 005 appends more input attributes after the covenant ID.
+    # Register the entire current layout so _replace() preserves them.
+    for name, offset, fields in [('transactions_inputs', 6, ['covenant_id']),
+                                 ('transactions_outputs', 4, ['covenant_id', 'authorizing_input'])]:
         info = CompositeInfo.fetch(conn, 'public.' + name)
-        if not info or list(info.field_names)[-len(fields):] != fields:
+        if not info or list(info.field_names)[offset:offset + len(fields)] != fields:
             raise ValueError('apply migration 002 before loading covenants')
         register_composite(info, conn)
 

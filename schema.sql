@@ -9,7 +9,10 @@ CREATE TYPE transactions_inputs AS (
     sig_op_count             SMALLINT,
     previous_outpoint_script BYTEA,
     previous_outpoint_amount BIGINT,
-    covenant_id              BYTEA
+    covenant_id              BYTEA,
+    compute_budget           INTEGER,
+    sequence                 NUMERIC(20,0),
+    signature_script         BYTEA
 );
 
 CREATE TYPE transactions_outputs AS (
@@ -87,7 +90,16 @@ CREATE TABLE IF NOT EXISTS transactions (
     accepted_by    BYTEA,
     is_spam        BOOLEAN NOT NULL DEFAULT FALSE,
     inputs         transactions_inputs[],
-    outputs        transactions_outputs[]
+    outputs        transactions_outputs[],
+    -- RPC u64 values can exceed signed BIGINT. NULL means unavailable.
+    storage_mass   NUMERIC(20,0),
+    lock_time      NUMERIC(20,0),
+    gas            NUMERIC(20,0),
+    extra          JSONB,
+    CONSTRAINT transactions_storage_mass_u64 CHECK (storage_mass BETWEEN 0 AND 18446744073709551615),
+    CONSTRAINT transactions_lock_time_u64 CHECK (lock_time BETWEEN 0 AND 18446744073709551615),
+    CONSTRAINT transactions_gas_u64 CHECK (gas BETWEEN 0 AND 18446744073709551615),
+    CONSTRAINT transactions_extra_object CHECK (jsonb_typeof(extra) = 'object')
 );
 CREATE INDEX IF NOT EXISTS idx_transactions_accepted_by ON transactions (accepted_by);
 CREATE INDEX IF NOT EXISTS idx_transactions_block_hash  ON transactions (block_hash) WHERE block_hash IS NOT NULL;
@@ -107,10 +119,13 @@ CREATE INDEX IF NOT EXISTS idx_addresses_transactions_address_time
 CREATE INDEX IF NOT EXISTS idx_addresses_transactions_block_time_btree
     ON addresses_transactions (block_time);
 
--- For an existing database, run migrations 002 and 003 separately.
+-- For an existing database, run migrations 002, 003 and 005 separately.
 \ir migrations/covenant_functions.sql
 CREATE INDEX IF NOT EXISTS idx_transactions_covenant_ids
     ON public.transactions USING gin (public.covenant_ids(inputs, outputs))
     WHERE public.covenant_ids(inputs, outputs) <> '{}'::bytea[];
 CREATE STATISTICS IF NOT EXISTS public.st_transactions_covenant_ids
     ON (public.covenant_ids(inputs, outputs)) FROM public.transactions;
+\ir migrations/004_kcc20.sql
+\ir migrations/006_kcc20_states.sql
+\ir migrations/007_kcc20_issuers.sql

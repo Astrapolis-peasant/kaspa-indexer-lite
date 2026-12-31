@@ -1,4 +1,4 @@
--- Run on a disposable database with schema.sql or migrations 002 and 003.
+-- Run on a disposable database with schema.sql or migrations 002, 003 and 005.
 \set ON_ERROR_STOP on
 BEGIN;
 DO $$
@@ -11,7 +11,7 @@ DECLARE
     prior bytea := decode(repeat('04', 32), 'hex');
     block_id bytea := decode(repeat('11', 32), 'hex');
     ordinary public.transactions_inputs :=
-        ROW(0, prior, 0, 0, NULL, 200, NULL)::public.transactions_inputs;
+        ROW(0, prior, 0, 0, NULL, 200, NULL, 0, 0, '\x')::public.transactions_inputs;
     change_out public.transactions_outputs :=
         ROW(2, 1, NULL, NULL, NULL, NULL)::public.transactions_outputs;
 BEGIN
@@ -28,16 +28,51 @@ BEGIN
             change_out
         ]),
         (child, block_id, ARRAY[
-            ROW(0, parent, 0, 0, NULL, 120, a)::public.transactions_inputs
+            ROW(0, parent, 0, 0, NULL, 120, a, 65535, 18446744073709551615, '\x00ff')::public.transactions_inputs
         ], ARRAY[
             ROW(0, 80, NULL, NULL, a, 0)::public.transactions_outputs,
             ROW(1, 30, NULL, NULL, a, 0)::public.transactions_outputs,
             change_out
         ]),
         (spend, block_id, ARRAY[
-            ROW(0, child, 0, 0, NULL, 80, a)::public.transactions_inputs,
-            ROW(1, prior, 1, 0, NULL, 5, b)::public.transactions_inputs
+            ROW(0, child, 0, 0, NULL, 80, a, NULL, NULL, NULL)::public.transactions_inputs,
+            ROW(1, prior, 1, 0, NULL, 5, b, NULL, NULL, NULL)::public.transactions_inputs
         ], ARRAY[ROW(0, 84, NULL, NULL, NULL, NULL)::public.transactions_outputs]);
+
+    UPDATE public.transactions SET storage_mass = 18446744073709551615, lock_time = 0,
+        gas = 18446744073709551615, extra = '{"future":{"value":1}}' WHERE transaction_id = child;
+    IF NOT EXISTS (
+        SELECT FROM public.transactions WHERE transaction_id = parent AND (inputs[1]).compute_budget = 0
+          AND (inputs[1]).sequence = 0 AND (inputs[1]).signature_script = '\x'::bytea
+          AND storage_mass IS NULL AND lock_time IS NULL AND gas IS NULL AND extra IS NULL
+    ) OR NOT EXISTS (
+        SELECT FROM public.covenant_history(a) WHERE transaction_id = child
+          AND (inputs[1]).compute_budget = 65535 AND (inputs[1]).sequence = 18446744073709551615
+          AND (inputs[1]).signature_script = '\x00ff'::bytea AND storage_mass = 18446744073709551615
+          AND lock_time = 0 AND gas = 18446744073709551615 AND extra = '{"future":{"value":1}}'::jsonb
+    ) THEN
+        RAISE EXCEPTION 'Transaction fields did not round-trip';
+    END IF;
+    BEGIN
+        UPDATE public.transactions SET storage_mass = -1 WHERE transaction_id = parent;
+        RAISE EXCEPTION 'Negative storage mass accepted';
+    EXCEPTION WHEN check_violation THEN NULL;
+    END;
+    BEGIN
+        UPDATE public.transactions SET lock_time = 18446744073709551616 WHERE transaction_id = parent;
+        RAISE EXCEPTION 'Oversized lock time accepted';
+    EXCEPTION WHEN check_violation THEN NULL;
+    END;
+    BEGIN
+        UPDATE public.transactions SET gas = -1 WHERE transaction_id = parent;
+        RAISE EXCEPTION 'Negative gas accepted';
+    EXCEPTION WHEN check_violation THEN NULL;
+    END;
+    BEGIN
+        UPDATE public.transactions SET extra = '[]' WHERE transaction_id = parent;
+        RAISE EXCEPTION 'Non-object extra accepted';
+    EXCEPTION WHEN check_violation THEN NULL;
+    END;
 
     IF (SELECT count(*) FROM public.covenant_history(a)) <> 3 OR
        (SELECT count(*) FROM public.covenant_history(b)) <> 2 OR

@@ -1,4 +1,7 @@
-// PostgreSQL composite types (field order must match CREATE TYPE)
+use sqlx::types::{Decimal, JsonValue};
+
+// PostgreSQL composite types (field order must match CREATE TYPE).
+// NUMERIC(20,0) preserves unsigned RPC values including u64::MAX (final sequence).
 
 #[derive(sqlx::Type, Clone)]
 #[sqlx(type_name = "transactions_inputs")]
@@ -10,6 +13,9 @@ pub struct TransactionInput {
     pub previous_outpoint_script: Option<Vec<u8>>,
     pub previous_outpoint_amount: Option<i64>,
     pub covenant_id:              Option<Vec<u8>>,
+    pub compute_budget:           Option<i32>,
+    pub sequence:                 Option<Decimal>,
+    pub signature_script:         Option<Vec<u8>>,
 }
 
 #[derive(sqlx::Type, Clone)]
@@ -78,6 +84,10 @@ pub struct TransactionRow {
     pub is_spam:        bool,
     pub inputs:         Option<Vec<TransactionInput>>,
     pub outputs:        Option<Vec<TransactionOutput>>,
+    pub storage_mass:   Option<Decimal>,
+    pub lock_time:      Option<Decimal>,
+    pub gas:            Option<Decimal>,
+    pub extra:          Option<JsonValue>,
 }
 
 pub struct AddressTransactionRow {
@@ -87,6 +97,8 @@ pub struct AddressTransactionRow {
 }
 
 pub struct IndexBatch {
+    pub token_states:            Vec<crate::kcc20::Proof>,
+    pub token_movements:         Vec<crate::tokens::Movement>,
     pub chain_blocks:            Vec<ChainBlockRow>,
     pub transactions:            Vec<TransactionRow>,
     pub address_transactions:    Vec<AddressTransactionRow>,
